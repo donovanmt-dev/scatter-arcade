@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DATA BLASTER — Scatter Plot Arcade</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --black: #0a0a0f;
+    --dark: #12121e;
+    --panel: #1a1a2e;
+    --border: #2a2a4a;
+    --yellow: #f0e040;
+    --cyan: #00e5ff;
+    --green: #39ff14;
+    --pink: #ff6ec7;
+    --purple: #b39dff;
+    --red: #ff3b3b;
+    --orange: #ff9900;
+    --white: #f0f0f0;
+    --dim: #888;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--black);
+    color: var(--white);
+    font-family: 'Press Start 2P', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 1.5rem 1rem 3rem;
+    overflow-x: hidden;
+  }
+
+  /* Scanline effect */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  /* CRT flicker */
+  @keyframes flicker {
+    0%, 97%, 100% { opacity: 1; }
+    98% { opacity: 0.95; }
+  }
+  body { animation: flicker 6s infinite; }
+
+  /* ===== TITLE SCREEN ===== */
+  #title-screen {
+    text-align: center;
+    max-width: 700px;
+    width: 100%;
+  }
+
+  .pixel-border {
+    border: 4px solid var(--yellow);
+    box-shadow: 0 0 0 4px var(--black), 0 0 0 8px var(--yellow), inset 0 0 0 4px var(--black);
+    padding: 2rem;
+    background: var(--dark);
+    position: relative;
+  }
+
+  .pixel-border::before, .pixel-border::after {
+    content: '';
+    position: absolute;
+    width: 16px; height: 16px;
+    background: var(--black);
+    border: 4px solid var(--yellow);
+  }
+  .pixel-border::before { top: -8px; left: -8px; }
+  .pixel-border::after { bottom: -8px; right: -8px; }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+
+  .game-title {
+    font-size: clamp(1.2rem, 5vw, 2rem);
+    color: var(--yellow);
+    text-shadow: 4px 4px 0 #806010, -2px -2px 0 #806010;
+    letter-spacing: 0.05em;
+    line-height: 1.4;
+    margin-bottom: 0.5rem;
+  }
+
+  .game-subtitle {
+    font-size: 0.5rem;
+    color: var(--cyan);
+    letter-spacing: 0.15em;
+    margin-bottom: 2rem;
+  }
+
+  .pixel-sprite {
+    font-size: 2.5rem;
+    margin: 1rem 0;
+    display: block;
+  }
+
+  .menu-item {
+    display: block;
+    font-size: 0.55rem;
+    color: var(--white);
+    margin: 0.6rem 0;
+    line-height: 1.8;
+  }
+
+  .menu-item span { color: var(--green); }
+
+  .start-btn {
+    font-family: 'Press Start 2P', monospace;
+    background: var(--yellow);
+    color: var(--black);
+    border: none;
+    padding: 14px 28px;
+    font-size: 0.75rem;
+    cursor: pointer;
+    margin-top: 1.5rem;
+    letter-spacing: 0.05em;
+    position: relative;
+    box-shadow: 4px 4px 0 #806010;
+    transition: transform 0.1s, box-shadow 0.1s;
+  }
+  .start-btn:hover { background: var(--green); transform: translate(-2px, -2px); box-shadow: 6px 6px 0 #1a7000; }
+  .start-btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #806010; }
+
+  .blink { animation: blink 1s infinite; }
+
+  /* ===== HUD ===== */
+  #game-screen { display: none; max-width: 720px; width: 100%; }
+
+  .hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    background: var(--dark);
+    border: 3px solid var(--border);
+    border-bottom: none;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .hud-stat {
+    font-size: 0.5rem;
+    line-height: 2;
+  }
+
+  .hud-stat .label { color: var(--dim); display: block; }
+  .hud-stat .val { color: var(--yellow); font-size: 0.8rem; }
+
+  .lives-display { font-size: 1rem; letter-spacing: 4px; }
+
+  /* progress bar */
+  .progress-bar {
+    height: 8px;
+    background: var(--border);
+    border-left: 3px solid var(--border);
+    border-right: 3px solid var(--border);
+    margin-bottom: -1px;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--cyan);
+    transition: width 0.5s;
+  }
+
+  /* ===== MAIN GAME PANEL ===== */
+  .game-panel {
+    background: var(--dark);
+    border: 3px solid var(--border);
+    padding: 1.5rem;
+  }
+
+  .question-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 1rem;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .q-type-badge {
+    font-size: 0.5rem;
+    padding: 6px 10px;
+    border: 2px solid;
+    letter-spacing: 0.1em;
+  }
+  .badge-predict { color: var(--cyan); border-color: var(--cyan); }
+  .badge-interpret { color: var(--pink); border-color: var(--pink); }
+
+  .q-number { font-size: 0.45rem; color: var(--dim); }
+
+  .context-box {
+    background: var(--panel);
+    border-left: 4px solid var(--cyan);
+    padding: 0.75rem 1rem;
+    font-size: 0.55rem;
+    color: var(--white);
+    line-height: 2.2;
+    margin-bottom: 1rem;
+  }
+  .context-box.interpret { border-left-color: var(--pink); }
+
+  /* SVG Chart */
+  .chart-container {
+    background: var(--panel);
+    border: 2px solid var(--border);
+    padding: 0.5rem;
+    margin-bottom: 1.25rem;
+  }
+
+  svg.scatter {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .question-text {
+    font-size: 0.6rem;
+    color: var(--yellow);
+    line-height: 2.2;
+    margin-bottom: 1.25rem;
+  }
+
+  /* Answer choices */
+  .choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  .choice-btn {
+    font-family: 'Press Start 2P', monospace;
+    background: var(--panel);
+    color: var(--white);
+    border: 2px solid var(--border);
+    padding: 14px 12px;
+    font-size: 0.5rem;
+    cursor: pointer;
+    line-height: 2;
+    text-align: left;
+    transition: all 0.1s;
+    position: relative;
+  }
+  .choice-btn:hover:not(:disabled) {
+    border-color: var(--cyan);
+    color: var(--cyan);
+    background: #001520;
+  }
+  .choice-btn.correct {
+    border-color: var(--green) !important;
+    color: var(--green) !important;
+    background: #001500 !important;
+  }
+  .choice-btn.wrong {
+    border-color: var(--red) !important;
+    color: var(--red) !important;
+    background: #150000 !important;
+  }
+  .choice-btn:disabled { cursor: default; }
+
+  .choice-letter {
+    color: var(--yellow);
+    margin-right: 8px;
+  }
+  .choice-btn.correct .choice-letter { color: var(--green); }
+  .choice-btn.wrong .choice-letter { color: var(--red); }
+
+  /* Feedback */
+  .feedback-box {
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    font-size: 0.5rem;
+    line-height: 2.2;
+    display: none;
+    border: 2px solid;
+  }
+  .feedback-box.show { display: block; }
+  .feedback-box.correct-fb { border-color: var(--green); color: var(--green); background: #001500; }
+  .feedback-box.wrong-fb { border-color: var(--red); color: var(--red); background: #150000; }
+
+  .fb-top { font-size: 0.55rem; margin-bottom: 0.5rem; }
+
+  .next-btn {
+    font-family: 'Press Start 2P', monospace;
+    background: var(--cyan);
+    color: var(--black);
+    border: none;
+    padding: 12px 20px;
+    font-size: 0.55rem;
+    cursor: pointer;
+    margin-top: 1rem;
+    box-shadow: 3px 3px 0 #007080;
+    transition: all 0.1s;
+    display: none;
+  }
+  .next-btn.show { display: block; }
+  .next-btn:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 #007080; }
+  .next-btn:active { transform: translate(1px,1px); box-shadow: 2px 2px 0 #007080; }
+
+  /* ===== RESULT SCREEN ===== */
+  #result-screen {
+    display: none;
+    text-align: center;
+    max-width: 700px;
+    width: 100%;
+  }
+
+  .result-title {
+    font-size: clamp(1rem, 4vw, 1.6rem);
+    margin-bottom: 1rem;
+    line-height: 1.5;
+  }
+
+  .score-big {
+    font-size: clamp(2rem, 8vw, 3.5rem);
+    color: var(--yellow);
+    text-shadow: 4px 4px 0 #806010;
+    margin: 1rem 0;
+  }
+
+  .rank-box {
+    border: 3px solid;
+    display: inline-block;
+    padding: 0.75rem 1.5rem;
+    font-size: 0.65rem;
+    margin: 1rem 0;
+    line-height: 2;
+  }
+
+  .result-breakdown {
+    margin: 1.5rem 0;
+    text-align: left;
+  }
+
+  .breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.5rem;
+    color: var(--dim);
+    line-height: 2;
+  }
+  .breakdown-row .val { color: var(--white); }
+
+  .play-again-btn {
+    font-family: 'Press Start 2P', monospace;
+    background: var(--yellow);
+    color: var(--black);
+    border: none;
+    padding: 14px 28px;
+    font-size: 0.7rem;
+    cursor: pointer;
+    box-shadow: 4px 4px 0 #806010;
+    margin-top: 1.5rem;
+  }
+  .play-again-btn:hover { background: var(--green); box-shadow: 4px 4px 0 #1a7000; }
+
+  /* pixel decoration */
+  .pixel-stars {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    z-index: -1;
+    overflow: hidden;
+  }
+  .star {
+    position: absolute;
+    width: 2px; height: 2px;
+    background: var(--white);
+    animation: twinkle var(--d) infinite var(--delay);
+  }
+  @keyframes twinkle {
+    0%, 100% { opacity: 0.1; }
+    50% { opacity: 0.8; }
+  }
+
+  @keyframes shoot-up {
+    0% { transform: translateY(0) scale(1); opacity: 1; }
+    100% { transform: translateY(-60px) scale(0); opacity: 0; }
+  }
+  .point-pop {
+    position: fixed;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 0.8rem;
+    color: var(--green);
+    pointer-events: none;
+    animation: shoot-up 0.8s ease-out forwards;
+    z-index: 9999;
+  }
+
+  @media (max-width: 480px) {
+    .choices { grid-template-columns: 1fr; }
+    .hud { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<div class="pixel-stars" id="stars"></div>
+
+<!-- TITLE SCREEN -->
+<div id="title-screen">
+  <div class="pixel-border">
+    <div class="game-title">DATA<br>BLASTER</div>
+    <div class="game-subtitle">★ SCATTER PLOT ARCADE ★</div>
+    <span class="pixel-sprite">📊</span>
+    <div class="menu-item"><span>STAGE 1</span> — READ THE GRAPH</div>
+    <div class="menu-item"><span>STAGE 2</span> — PREDICT WITH THE LINE</div>
+    <div class="menu-item"><span>STAGE 3</span> — INTERPRET SLOPE &amp; Y-INT</div>
+    <br>
+    <div class="menu-item">10 QUESTIONS &nbsp;·&nbsp; 3 LIVES &nbsp;·&nbsp; BEAT THE GRAPH!</div>
+    <br>
+    <button class="start-btn blink" onclick="startGame()">▶ INSERT COIN</button>
+  </div>
+</div>
+
+<!-- GAME SCREEN -->
+<div id="game-screen">
+  <div class="hud">
+    <div class="hud-stat">
+      <span class="label">SCORE</span>
+      <span class="val" id="score-display">000</span>
+    </div>
+    <div class="hud-stat">
+      <span class="label">QUESTION</span>
+      <span class="val" id="q-display">1 / 10</span>
+    </div>
+    <div class="hud-stat">
+      <span class="label">LIVES</span>
+      <span class="val lives-display" id="lives-display">♥ ♥ ♥</span>
+    </div>
+    <div class="hud-stat">
+      <span class="label">STREAK</span>
+      <span class="val" id="streak-display">0🔥</span>
+    </div>
+  </div>
+  <div class="progress-bar">
+    <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+  </div>
+  <div class="game-panel">
+    <div class="question-header">
+      <div class="q-type-badge" id="q-badge">PREDICT</div>
+      <div class="q-number" id="q-num">Q1</div>
+    </div>
+    <div class="context-box" id="context-box"></div>
+    <div class="chart-container" id="chart-container"></div>
+    <div class="question-text" id="question-text"></div>
+    <div class="choices" id="choices"></div>
+    <div class="feedback-box" id="feedback-box">
+      <div class="fb-top" id="fb-top"></div>
+      <div id="fb-body"></div>
+    </div>
+    <button class="next-btn" id="next-btn" onclick="nextQuestion()">NEXT WAVE ▶</button>
+  </div>
+</div>
+
+<!-- RESULT SCREEN -->
+<div id="result-screen">
+  <div class="pixel-border">
+    <div class="result-title" id="result-title"></div>
+    <div class="score-big" id="final-score"></div>
+    <div class="rank-box" id="rank-box"></div>
+    <div class="result-breakdown" id="breakdown"></div>
+    <button class="play-again-btn" onclick="resetGame()">↺ PLAY AGAIN</button>
+  </div>
+</div>
+
+<script>
+// ===== STAR FIELD =====
+(function() {
+  const container = document.getElementById('stars');
+  for (let i = 0; i < 60; i++) {
+    const s = document.createElement('div');
+    s.className = 'star';
+    s.style.cssText = `left:${Math.random()*100}%;top:${Math.random()*100}%;--d:${2+Math.random()*4}s;--delay:${Math.random()*4}s`;
+    container.appendChild(s);
+  }
+})();
+
+// ===== QUESTION BANK =====
+const questions = [
+  // ---- PREDICT questions ----
+  {
+    type: 'predict',
+    context: "A science class tracked how many hours students studied vs. their test scores. The line of best fit is y = 5x + 43.",
+    svgData: {
+      title: "Study Hours vs. Test Score",
+      xLabel: "Hours Studied", yLabel: "Test Score",
+      xMin: 0, xMax: 10, yMin: 40, yMax: 100,
+      dots: [{x:1,y:50},{x:2,y:52},{x:3,y:60},{x:4,y:64},{x:5,y:68},{x:6,y:73},{x:7,y:79},{x:8,y:82},{x:9,y:90}],
+      lineSlope: 5, lineIntercept: 43
+    },
+    question: "Using the line of best fit y = 5x + 43, predict the score for a student who studied 10 hours.",
+    choices: ["About 70", "About 93", "About 113", "About 130"],
+    correct: 1,
+    feedback: "y = 5(10) + 43 = 50 + 43 = 93. The line of best fit lets us predict values BEYOND the data range — that's called extrapolation!"
+  },
+  {
+    type: 'predict',
+    context: "A store tracked the outside temperature (°F) and how many hot chocolates they sold each day.",
+    svgData: {
+      title: "Temperature vs. Hot Chocolate Sales",
+      xLabel: "Temperature (°F)", yLabel: "Cups Sold",
+      xMin: 20, xMax: 70, yMin: 0, yMax: 60,
+      dots: [{x:25,y:54},{x:30,y:50},{x:35,y:44},{x:40,y:38},{x:45,y:32},{x:50,y:28},{x:55,y:20},{x:60,y:16}],
+      lineSlope: -0.9, lineIntercept: 77
+    },
+    question: "The line of best fit is approximately y = -0.9x + 77. Predict sales on a 65°F day.",
+    choices: ["About 5 cups", "About 18 cups", "About 40 cups", "About 60 cups"],
+    correct: 1,
+    feedback: "y = -0.9(65) + 77 = -58.5 + 77 = 18.5 ≈ 18 cups. As temperature goes UP, sales go DOWN — this is a negative association."
+  },
+  {
+    type: 'predict',
+    context: "A farmer recorded rainfall (inches) and crop yield (bushels per acre) over several seasons.",
+    svgData: {
+      title: "Rainfall vs. Crop Yield",
+      xLabel: "Rainfall (in)", yLabel: "Crop Yield (bushels/acre)",
+      xMin: 0, xMax: 14, yMin: 0, yMax: 80,
+      dots: [{x:2,y:10},{x:4,y:22},{x:5,y:30},{x:6,y:35},{x:7,y:40},{x:9,y:50},{x:10,y:58},{x:12,y:68}],
+      lineSlope: 5.5, lineIntercept: 1
+    },
+    question: "Based on the line of best fit, predict the crop yield when rainfall is 3 inches.",
+    choices: ["About 17 bushels/acre", "About 35 bushels/acre", "About 55 bushels/acre", "About 75 bushels/acre"],
+    correct: 0,
+    feedback: "y = 5.5(3) + 1 = 16.5 + 1 = 17.5 ≈ 17 bushels/acre. We're predicting INSIDE the data range — that's called interpolation."
+  },
+  {
+    type: 'predict',
+    context: "A middle school tracked student age (years) and their average reading speed (words per minute).",
+    svgData: {
+      title: "Age vs. Reading Speed",
+      xLabel: "Age (years)", yLabel: "Words Per Minute",
+      xMin: 10, xMax: 16, yMin: 80, yMax: 200,
+      dots: [{x:11,y:100},{x:11,y:95},{x:12,y:115},{x:12,y:120},{x:13,y:130},{x:13,y:140},{x:14,y:155},{x:14,y:148},{x:15,y:165}],
+      lineSlope: 14, lineIntercept: -54
+    },
+    question: "The line of best fit is y = 14x − 54. Predict the reading speed for a 16-year-old.",
+    choices: ["About 100 wpm", "About 135 wpm", "About 170 wpm", "About 220 wpm"],
+    correct: 2,
+    feedback: "y = 14(16) − 54 = 224 − 54 = 170 wpm. We're predicting OUTSIDE the data range — this is called extrapolation, and we should be a little cautious."
+  },
+
+  // ---- INTERPRET questions ----
+  {
+    type: 'interpret',
+    context: "A fitness app found the line of best fit for hours of exercise per week (x) vs. resting heart rate in beats per minute (y):\n\ny = −3x + 85",
+    svgData: {
+      title: "Exercise Hours vs. Resting Heart Rate",
+      xLabel: "Hours of Exercise/Week", yLabel: "Heart Rate (bpm)",
+      xMin: 0, xMax: 12, yMin: 40, yMax: 90,
+      dots: [{x:1,y:82},{x:2,y:78},{x:3,y:75},{x:4,y:72},{x:5,y:70},{x:6,y:66},{x:7,y:62},{x:8,y:58},{x:9,y:55},{x:10,y:52}],
+      lineSlope: -3, lineIntercept: 85
+    },
+    question: "What does the slope −3 mean in context?",
+    choices: [
+      "A. The starting heart rate is 3 bpm",
+      "B. For each extra hour of exercise, heart rate DECREASES by 3 bpm",
+      "C. Heart rate increases by 3 for every hour exercised",
+      "D. A person who never exercises has a heart rate of −3"
+    ],
+    correct: 1,
+    feedback: "Slope = 'rate of change.' For each additional hour exercised per week, resting heart rate DECREASES by 3 bpm. The negative slope = negative association."
+  },
+  {
+    type: 'interpret',
+    context: "A car rental company found:\n\ny = 0.25x + 40\n\nwhere x = miles driven and y = total rental cost in dollars.",
+    svgData: {
+      title: "Miles Driven vs. Rental Cost",
+      xLabel: "Miles Driven", yLabel: "Cost ($)",
+      xMin: 0, xMax: 200, yMin: 0, yMax: 100,
+      dots: [{x:10,y:42},{x:30,y:47},{x:50,y:52},{x:80,y:60},{x:100,y:65},{x:120,y:70},{x:150,y:77},{x:180,y:85}],
+      lineSlope: 0.25, lineIntercept: 40
+    },
+    question: "What does the y-intercept of 40 represent in this situation?",
+    choices: [
+      "A. You pay $40 for every mile driven",
+      "B. The cost increases by $40 each day",
+      "C. The base rental fee before driving any miles is $40",
+      "D. The car can only travel 40 miles"
+    ],
+    correct: 2,
+    feedback: "The y-intercept is where x = 0 miles. It means even if you drive ZERO miles, you still pay $40 — that's the base/flat rental fee!"
+  },
+  {
+    type: 'interpret',
+    context: "A school fundraiser tracked boxes of cookies sold (x) and total money raised (y):\n\ny = 4x + 20",
+    svgData: {
+      title: "Boxes Sold vs. Money Raised",
+      xLabel: "Boxes Sold", yLabel: "Money Raised ($)",
+      xMin: 0, xMax: 50, yMin: 0, yMax: 230,
+      dots: [{x:5,y:42},{x:10,y:60},{x:15,y:80},{x:20,y:100},{x:25,y:120},{x:30,y:142},{x:35,y:160},{x:40,y:182},{x:45,y:200}],
+      lineSlope: 4, lineIntercept: 20
+    },
+    question: "What does the slope of 4 mean in context?",
+    choices: [
+      "A. The class starts with $4 already raised",
+      "B. For each additional box sold, they raise $4 more",
+      "C. They need to sell 4 boxes to start making money",
+      "D. Each box weighs 4 pounds"
+    ],
+    correct: 1,
+    feedback: "Slope = rate of change. For each additional BOX sold, the class raises $4 more. The slope always tells you how y changes when x increases by 1."
+  },
+  {
+    type: 'interpret',
+    context: "A scientist studying penguins found:\n\ny = −1.5x + 30\n\nwhere x = water temperature (°C) and y = number of penguins spotted.",
+    svgData: {
+      title: "Water Temp vs. Penguins Spotted",
+      xLabel: "Water Temp (°C)", yLabel: "Penguins Spotted",
+      xMin: 0, xMax: 14, yMin: 0, yMax: 35,
+      dots: [{x:1,y:28},{x:2,y:27},{x:3,y:25},{x:4,y:24},{x:5,y:22},{x:6,y:21},{x:7,y:19},{x:8,y:18},{x:9,y:16},{x:10,y:15}],
+      lineSlope: -1.5, lineIntercept: 30
+    },
+    question: "What does the y-intercept of 30 represent in context?",
+    choices: [
+      "A. The water temperature starts at 30°C",
+      "B. There are always exactly 30 penguins",
+      "C. When water temp is 0°C, about 30 penguins are predicted to be spotted",
+      "D. The number of penguins decreases by 30 each degree"
+    ],
+    correct: 2,
+    feedback: "Y-intercept = value of y when x = 0. When water temperature is 0°C (freezing!), the model predicts about 30 penguins spotted. Makes sense — penguins love cold water!"
+  },
+  {
+    type: 'predict',
+    context: "A phone repair shop tracked the age of a phone (months) vs. its resale value ($).",
+    svgData: {
+      title: "Phone Age vs. Resale Value",
+      xLabel: "Age (months)", yLabel: "Resale Value ($)",
+      xMin: 0, xMax: 30, yMin: 0, yMax: 500,
+      dots: [{x:3,y:440},{x:6,y:400},{x:9,y:370},{x:12,y:340},{x:15,y:310},{x:18,y:275},{x:21,y:250},{x:24,y:210}],
+      lineSlope: -10, lineIntercept: 470
+    },
+    question: "The line of best fit is y = −10x + 470. Predict the resale value of a 27-month-old phone.",
+    choices: ["About $50", "About $200", "About $320", "About $420"],
+    correct: 1,
+    feedback: "y = −10(27) + 470 = −270 + 470 = $200. The negative slope shows the phone LOSES value over time — each month it drops about $10."
+  },
+  {
+    type: 'interpret',
+    context: "A pizza shop found a line of best fit for number of toppings (x) vs. price in dollars (y):\n\ny = 1.50x + 8",
+    svgData: {
+      title: "Toppings vs. Pizza Price",
+      xLabel: "Number of Toppings", yLabel: "Price ($)",
+      xMin: 0, xMax: 8, yMin: 0, yMax: 22,
+      dots: [{x:0,y:8},{x:1,y:9.5},{x:2,y:11},{x:3,y:12.5},{x:4,y:14},{x:5,y:15.5},{x:6,y:17},{x:7,y:18.5}],
+      lineSlope: 1.5, lineIntercept: 8
+    },
+    question: "Using BOTH the slope AND y-intercept, which statement is completely correct?",
+    choices: [
+      "A. A plain pizza costs $1.50 and each topping is $8",
+      "B. A plain pizza costs $8 and each topping adds $1.50",
+      "C. A pizza with 8 toppings costs $8 total",
+      "D. Each topping costs $8 and there is no base price"
+    ],
+    correct: 1,
+    feedback: "Y-intercept ($8) = base price for a plain pizza with 0 toppings. Slope ($1.50) = cost per additional topping. Together they tell the whole pricing story!"
+  }
+];
+
+// ===== GAME STATE =====
+let state = {
+  currentQ: 0,
+  score: 0,
+  lives: 3,
+  streak: 0,
+  correct: 0,
+  answered: false,
+  order: []
+};
+
+function shuffled(arr) {
+  return [...arr].sort(() => Math.random() - 0.5);
+}
+
+function startGame() {
+  document.getElementById('title-screen').style.display = 'none';
+  document.getElementById('game-screen').style.display = 'block';
+  state.order = shuffled([...Array(questions.length).keys()]);
+  state.currentQ = 0; state.score = 0; state.lives = 3; state.streak = 0; state.correct = 0;
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const qi = state.order[state.currentQ];
+  const q = questions[qi];
+  state.answered = false;
+
+  // Header
+  const badge = document.getElementById('q-badge');
+  badge.textContent = q.type === 'predict' ? 'PREDICT' : 'INTERPRET';
+  badge.className = 'q-type-badge ' + (q.type === 'predict' ? 'badge-predict' : 'badge-interpret');
+  document.getElementById('q-num').textContent = 'Q' + (state.currentQ + 1);
+
+  // Context
+  const ctx = document.getElementById('context-box');
+  ctx.className = 'context-box' + (q.type === 'interpret' ? ' interpret' : '');
+  ctx.innerHTML = q.context.replace(/\n/g, '<br>');
+
+  // Chart
+  document.getElementById('chart-container').innerHTML = buildSVG(q.svgData);
+
+  // Question
+  document.getElementById('question-text').innerHTML = q.question;
+
+  // Choices
+  const letters = ['A', 'B', 'C', 'D'];
+  const choicesEl = document.getElementById('choices');
+  choicesEl.innerHTML = q.choices.map((c, i) =>
+    `<button class="choice-btn" onclick="selectAnswer(${i})">
+      <span class="choice-letter">${letters[i]}.</span>${c.replace(/^[A-D]\.\s*/, '')}
+    </button>`
+  ).join('');
+
+  // Reset feedback
+  const fb = document.getElementById('feedback-box');
+  fb.className = 'feedback-box';
+  const nextBtn = document.getElementById('next-btn');
+  nextBtn.className = 'next-btn';
+  nextBtn.textContent = state.currentQ < state.order.length - 1 ? 'NEXT WAVE ▶' : 'FINAL SCORE ▶';
+
+  // HUD
+  updateHUD();
+  document.getElementById('progress-fill').style.width = (state.currentQ / questions.length * 100) + '%';
+}
+
+function buildSVG(d) {
+  const W = 560, H = 320;
+  const pad = { top: 30, right: 20, bottom: 50, left: 55 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  function scaleX(v) { return pad.left + (v - d.xMin) / (d.xMax - d.xMin) * plotW; }
+  function scaleY(v) { return pad.top + (1 - (v - d.yMin) / (d.yMax - d.yMin)) * plotH; }
+
+  // Grid lines
+  let gridX = '', gridY = '';
+  const xSteps = 5, ySteps = 5;
+  for (let i = 0; i <= xSteps; i++) {
+    const val = d.xMin + i * (d.xMax - d.xMin) / xSteps;
+    const x = scaleX(val);
+    gridX += `<line x1="${x}" y1="${pad.top}" x2="${x}" y2="${pad.top + plotH}" stroke="#2a2a4a" stroke-width="1"/>`;
+    gridX += `<text x="${x}" y="${pad.top + plotH + 18}" fill="#888" font-size="10" text-anchor="middle" font-family="monospace">${Math.round(val)}</text>`;
+  }
+  for (let i = 0; i <= ySteps; i++) {
+    const val = d.yMin + i * (d.yMax - d.yMin) / ySteps;
+    const y = scaleY(val);
+    gridY += `<line x1="${pad.left}" y1="${y}" x2="${pad.left + plotW}" y2="${y}" stroke="#2a2a4a" stroke-width="1"/>`;
+    gridY += `<text x="${pad.left - 8}" y="${y + 4}" fill="#888" font-size="10" text-anchor="end" font-family="monospace">${Math.round(val)}</text>`;
+  }
+
+  // Line of best fit
+  const x1 = scaleX(d.xMin), y1 = scaleY(d.lineSlope * d.xMin + d.lineIntercept);
+  const x2 = scaleX(d.xMax), y2 = scaleY(d.lineSlope * d.xMax + d.lineIntercept);
+
+  // Dots
+  const dots = d.dots.map(p =>
+    `<circle cx="${scaleX(p.x)}" cy="${scaleY(p.y)}" r="5" fill="#00e5ff" stroke="#0a0a0f" stroke-width="1.5"/>`
+  ).join('');
+
+  return `<svg class="scatter" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+    <rect width="${W}" height="${H}" fill="#12121e"/>
+    ${gridX}${gridY}
+    <rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="none" stroke="#2a2a4a" stroke-width="2"/>
+    <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#ff9900" stroke-width="2.5" stroke-dasharray="8,4"/>
+    ${dots}
+    <text x="${W/2}" y="${H - 5}" fill="#888" font-size="11" text-anchor="middle" font-family="monospace">${d.xLabel}</text>
+    <text x="14" y="${H/2}" fill="#888" font-size="11" text-anchor="middle" font-family="monospace" transform="rotate(-90 14 ${H/2})">${d.yLabel}</text>
+    <text x="${W/2}" y="18" fill="#f0e040" font-size="11" text-anchor="middle" font-family="monospace">${d.title}</text>
+    <rect x="${pad.left+plotW-120}" y="${pad.top+6}" width="114" height="22" fill="#1a1a2e" stroke="#2a2a4a"/>
+    <line x1="${pad.left+plotW-114}" y1="${pad.top+17}" x2="${pad.left+plotW-90}" y2="${pad.top+17}" stroke="#ff9900" stroke-width="2" stroke-dasharray="5,3"/>
+    <text x="${pad.left+plotW-84}" y="${pad.top+21}" fill="#ff9900" font-size="9" font-family="monospace">line of best fit</text>
+  </svg>`;
+}
+
+function selectAnswer(idx) {
+  if (state.answered) return;
+  state.answered = true;
+  const qi = state.order[state.currentQ];
+  const q = questions[qi];
+  const btns = document.querySelectorAll('.choice-btn');
+  btns.forEach(b => b.disabled = true);
+  const isCorrect = idx === q.correct;
+
+  btns[idx].classList.add(isCorrect ? 'correct' : 'wrong');
+  if (!isCorrect) btns[q.correct].classList.add('correct');
+
+  const fb = document.getElementById('feedback-box');
+  const fbTop = document.getElementById('fb-top');
+  const fbBody = document.getElementById('fb-body');
+
+  if (isCorrect) {
+    state.streak++;
+    const bonus = state.streak >= 3 ? 200 : 100;
+    state.score += bonus;
+    state.correct++;
+    fbTop.textContent = state.streak >= 3 ? '★ COMBO x' + state.streak + '! +' + bonus + ' pts!' : '✓ CORRECT! +' + bonus + ' pts';
+    fb.className = 'feedback-box show correct-fb';
+    spawnPointPop(bonus);
+  } else {
+    state.lives--;
+    state.streak = 0;
+    fbTop.textContent = '✗ NOT QUITE — SEE WHY:';
+    fb.className = 'feedback-box show wrong-fb';
+  }
+
+  fbBody.innerHTML = q.feedback;
+  document.getElementById('next-btn').classList.add('show');
+  updateHUD();
+
+  if (state.lives === 0 && state.currentQ < questions.length - 1) {
+    setTimeout(() => endGame(false), 1200);
+    return;
+  }
+}
+
+function spawnPointPop(pts) {
+  const el = document.createElement('div');
+  el.className = 'point-pop';
+  el.textContent = '+' + pts;
+  el.style.cssText = `left:${40+Math.random()*20}%;top:${30+Math.random()*20}%;`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 800);
+}
+
+function nextQuestion() {
+  if (state.currentQ >= questions.length - 1 || state.lives === 0) {
+    endGame(true);
+    return;
+  }
+  state.currentQ++;
+  renderQuestion();
+}
+
+function updateHUD() {
+  document.getElementById('score-display').textContent = String(state.score).padStart(5, '0');
+  document.getElementById('q-display').textContent = (state.currentQ + 1) + ' / ' + questions.length;
+  const hearts = ['♥ ♥ ♥', '♥ ♥ ♡', '♥ ♡ ♡', '♡ ♡ ♡'];
+  document.getElementById('lives-display').textContent = hearts[Math.max(0, 3 - state.lives)];
+  document.getElementById('lives-display').style.color = state.lives <= 1 ? '#ff3b3b' : '#f0e040';
+  document.getElementById('streak-display').textContent = state.streak + (state.streak >= 3 ? '🔥' : '');
+}
+
+function endGame(completed) {
+  document.getElementById('game-screen').style.display = 'none';
+  document.getElementById('result-screen').style.display = 'block';
+  document.getElementById('progress-fill').style.width = '100%';
+
+  const pct = Math.round(state.correct / questions.length * 100);
+  let rank, rankColor;
+  if (pct >= 90) { rank = '★ S RANK — DATA MASTER!'; rankColor = '#f0e040'; }
+  else if (pct >= 70) { rank = '★ A RANK — GREAT WORK!'; rankColor = '#39ff14'; }
+  else if (pct >= 50) { rank = '★ B RANK — KEEP GOING!'; rankColor = '#00e5ff'; }
+  else { rank = '★ C RANK — PRACTICE MORE!'; rankColor = '#ff6ec7'; }
+
+  document.getElementById('result-title').innerHTML = completed ? 'MISSION<br>COMPLETE!' : 'GAME<br>OVER!';
+  document.getElementById('result-title').style.color = completed ? '#39ff14' : '#ff3b3b';
+  document.getElementById('final-score').textContent = String(state.score).padStart(6, '0');
+  const rb = document.getElementById('rank-box');
+  rb.textContent = rank;
+  rb.style.color = rankColor;
+  rb.style.borderColor = rankColor;
+
+  document.getElementById('breakdown').innerHTML = `
+    <div class="breakdown-row"><span>QUESTIONS CORRECT</span><span class="val">${state.correct} / ${questions.length}</span></div>
+    <div class="breakdown-row"><span>ACCURACY</span><span class="val">${pct}%</span></div>
+    <div class="breakdown-row"><span>FINAL SCORE</span><span class="val">${state.score} pts</span></div>
+    <div class="breakdown-row"><span>LIVES REMAINING</span><span class="val">${state.lives} / 3</span></div>
+  `;
+}
+
+function resetGame() {
+  document.getElementById('result-screen').style.display = 'none';
+  document.getElementById('title-screen').style.display = 'block';
+}
+</script>
+</body>
+</html>
